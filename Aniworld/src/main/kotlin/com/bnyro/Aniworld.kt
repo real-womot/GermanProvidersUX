@@ -27,7 +27,7 @@ import org.jsoup.nodes.Element
 
 open class Aniworld : MainAPI() {
     override var mainUrl = "https://aniworld.to"
-    override var name = "Aniworld"
+    override var name = "AniworldV2"
     override val supportedTypes = setOf(TvType.Anime, TvType.AnimeMovie)
 
     override val hasMainPage = true

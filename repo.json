@@ -1,8 +1,8 @@
 {
-  "name": "German providers repository",
-  "description": "German providers",
-  "manifestVersion": 1,
+  "name": "German providers UX",
+  "description": "German providers ux improvement",
+  "manifestVersion": 2,
   "pluginLists": [
-    "https://raw.githubusercontent.com/real-womot/GermanProviders/builds/plugins.json"
+    "https://raw.githubusercontent.com/real-womot/GermanProvidersUX/builds/plugins.json"
   ]
 }

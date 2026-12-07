@@ -165,7 +165,7 @@ open class Aniworld : MainAPI() {
             loadExtractor(redirectUrl, data, subtitleCallback) { link ->
                 val linkWithFixedName = runBlocking {
                     newExtractorLink(
-                        source = provider,
+                        source = name,
                         name = name,
                         url = link.url
                     ) {

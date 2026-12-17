@@ -20,10 +20,11 @@ import com.lagradost.cloudstream3.newHomePageResponse
 import com.lagradost.cloudstream3.newTvSeriesLoadResponse
 import com.lagradost.cloudstream3.newTvSeriesSearchResponse
 import com.lagradost.cloudstream3.utils.ExtractorLink
+import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.loadExtractor
 import com.lagradost.cloudstream3.utils.newExtractorLink
-import kotlinx.coroutines.runBlocking
 import org.jsoup.nodes.Element
+import java.util.Collections
 
 open class Aniworld : MainAPI() {
     override var mainUrl = "https://aniworld.to"
@@ -32,6 +33,8 @@ open class Aniworld : MainAPI() {
 
     override val hasMainPage = true
     override var lang = "de"
+
+    private val demuxedHlsRegex = Regex("""index-f\d+-v\d+\.m3u8""", RegexOption.IGNORE_CASE)
 
     override suspend fun getMainPage(
         page: Int,
@@ -162,19 +165,59 @@ open class Aniworld : MainAPI() {
             val redirectUrl = fixUrl(rawRedirect)
             val name = if (langLabel.isNotBlank()) "$provider [$langLabel]" else provider
 
+            val collected = Collections.synchronizedList(mutableListOf<ExtractorLink>())
             loadExtractor(redirectUrl, data, subtitleCallback) { link ->
-                val linkWithFixedName = runBlocking {
-                    newExtractorLink(
-                        source = name,
-                        name = name,
-                        url = link.url
-                    ) {
-                        referer = link.referer
-                        quality = link.quality
-                        type = link.type
-                        headers = link.headers
-                        extractorData = link.extractorData
-                    }
+                collected.add(link)
+            }
+
+            val links = synchronized(collected) { collected.toList() }
+            val demuxedLinks = links.filter { demuxedHlsRegex.containsMatchIn(it.url) }
+
+            val linksToEmit: List<Triple<ExtractorLink, String, Int>> = if (demuxedLinks.isNotEmpty()) {
+                val bestQuality = demuxedLinks
+                    .map { it.quality }
+                    .filter { it != Qualities.Unknown.value }
+                    .maxOrNull() ?: Qualities.Unknown.value
+
+                val masterLink = links.firstOrNull {
+                    !demuxedHlsRegex.containsMatchIn(it.url) &&
+                        it.url.contains("master.m3u8", ignoreCase = true)
+                }
+
+                val result = mutableListOf<Triple<ExtractorLink, String, Int>>()
+
+                if (isAllowedQuality(bestQuality)) {
+                    val baseLink = masterLink ?: demuxedLinks.first()
+                    val masterUrl = masterLink?.url
+                        ?: baseLink.url.replace(demuxedHlsRegex, "master.m3u8")
+                    result.add(Triple(baseLink, masterUrl, bestQuality))
+                }
+
+                links.filter {
+                    !demuxedHlsRegex.containsMatchIn(it.url) &&
+                        !it.url.contains("master.m3u8", ignoreCase = true) &&
+                        isAllowedQuality(it.quality)
+                }.forEach { other ->
+                    result.add(Triple(other, other.url, other.quality))
+                }
+
+                result
+            } else {
+                links.filter { isAllowedQuality(it.quality) }
+                    .map { Triple(it, it.url, it.quality) }
+            }
+
+            linksToEmit.forEach { (baseLink, finalUrl, finalQuality) ->
+                val linkWithFixedName = newExtractorLink(
+                    source = name,
+                    name = name,
+                    url = finalUrl
+                ) {
+                    referer = baseLink.referer
+                    quality = finalQuality
+                    type = baseLink.type
+                    headers = baseLink.headers
+                    extractorData = baseLink.extractorData
                 }
                 callback.invoke(linkWithFixedName)
             }
@@ -182,6 +225,9 @@ open class Aniworld : MainAPI() {
 
         return true
     }
+
+    private fun isAllowedQuality(quality: Int): Boolean =
+        quality == Qualities.Unknown.value || quality >= Qualities.P720.value
 
     private fun Element.toSearchResult(): TvSeriesSearchResponse? {
         val href = fixUrlNull(this.attr("href"))?.let { toLegacyIdUrl(it) } ?: return null
